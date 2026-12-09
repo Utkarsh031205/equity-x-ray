@@ -1,0 +1,48 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: equityxray
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-equityxray-local}
+      POSTGRES_DB: equityxray
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U equityxray"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://equityxray:${POSTGRES_PASSWORD:-equityxray-local}@db:5432/equityxray
+      CORS_ORIGINS: '["http://localhost:3000"]'
+    volumes: [storage:/app/storage]
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["8000:8000"]
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}
+    depends_on: [backend]
+    ports: ["3000:3000"]
+
+  # One-off: load the fictional SAMPLE dataset and sample documents
+  #   docker compose run --rm seed
+  seed:
+    build: ./backend
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://equityxray:${POSTGRES_PASSWORD:-equityxray-local}@db:5432/equityxray
+    volumes: [storage:/app/storage]
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["python", "-m", "app.ingestion.seed"]
+    profiles: [tools]
+
+volumes:
+  pgdata:
+  storage:
